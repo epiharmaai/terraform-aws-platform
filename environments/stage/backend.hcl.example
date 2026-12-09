@@ -1,0 +1,4 @@
+# Sample only: use a pre-existing, approved backend bucket. Never copy blindly.
+bucket = "replace-with-approved-stage-state-bucket"
+key    = "workbench/stage/terraform.tfstate"
+region = "eu-central-1"
