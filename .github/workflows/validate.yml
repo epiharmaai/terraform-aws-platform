@@ -1,0 +1,76 @@
+name: Terraform AWS reference validation
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aws-reference-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CHECKPOINT_DISABLE: "1"
+      TF_IN_AUTOMATION: "1"
+      TF_INPUT: "0"
+      AWS_EC2_METADATA_DISABLED: "true"
+      AWS_SHARED_CREDENTIALS_FILE: /dev/null
+      AWS_CONFIG_FILE: /dev/null
+      AWS_ACCESS_KEY_ID: ""
+      AWS_SECRET_ACCESS_KEY: ""
+      AWS_SESSION_TOKEN: ""
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Install checked Terraform distribution
+        run: |
+          bash scripts/install-terraform.sh "$RUNNER_TEMP/terraform-bin"
+          echo "$RUNNER_TEMP/terraform-bin" >> "$GITHUB_PATH"
+      - name: Run independent JSON plan policy unit tests
+        run: |
+          set -o pipefail
+          mkdir -p .evidence
+          python3 -m unittest discover -s tests -p test_plan_policy.py -v 2>&1 | tee .evidence/policy-tests.txt
+      - name: Verify genuine Terraform plan JSON without a cloud provider
+        run: |
+          set -o pipefail
+          bash scripts/check-plan-format.sh | tee .evidence/builtin-plan-policy.json
+      - name: Format and check the locked provider schema
+        run: |
+          set -o pipefail
+          terraform fmt -check -recursive -diff
+          timeout 240 terraform init -backend=false -lockfile=readonly -input=false -no-color
+          terraform validate -no-color | tee .evidence/schema-validation.txt
+      - name: Run AWS native plan mocks and emit sanitized evidence
+        run: |
+          set -o pipefail
+          # Never publish provider plans, test state, backend metadata, raw plugin logs, or credential paths.
+          raw="$RUNNER_TEMP/aws-mock-tests.jsonl"
+          result=0
+          timeout 120 terraform test -json -no-color > "$raw" || result=$?
+          if [ "$result" -ne 0 ]; then
+            jq -r 'select(.type=="diagnostic") | [.diagnostic.severity,.diagnostic.summary,.diagnostic.detail] | @tsv' "$raw"
+          fi
+          python3 scripts/mock_summary.py "$raw" > .evidence/mock-summary.json || result=1
+          cat .evidence/mock-summary.json | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$result"
+      - name: Retain sanitized result files
+        if: ${{ always() && !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: aws-reference-validation
+          path: .evidence/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
