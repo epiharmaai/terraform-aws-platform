@@ -1,0 +1,17 @@
+variable "name" { type = string }
+variable "region" { type = string }
+variable "account_id" { type = string }
+variable "vpc_id" { type = string }
+variable "public_subnet_ids" { type = list(string) }
+variable "app_subnet_ids" { type = list(string) }
+variable "edge_sg_id" { type = string }
+variable "app_sg_id" { type = string }
+variable "desired_count" { type = number }
+variable "image" { type = string }
+variable "repository" { type = string }
+variable "certificate_arn" { type = string }
+variable "database_endpoint" { type = string }
+variable "bucket_name" { type = string }
+variable "bucket_arn" { type = string }
+variable "object_key_arn" { type = string }
+variable "log_retention_days" { type = number }
